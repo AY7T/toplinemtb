@@ -44,4 +44,4 @@ INSERT INTO discounts(code,percent,active) VALUES ('lucky50',50,true) ON CONFLIC
 CREATE TABLE IF NOT EXISTS admin_bootstrap (
  id SMALLINT PRIMARY KEY CHECK(id=1), token_hash TEXT NOT NULL, consumed_at TIMESTAMPTZ
 );
-INSERT INTO admin_bootstrap(id,token_hash) VALUES (1,'undefined') ON CONFLICT(id) DO NOTHING;
+INSERT INTO admin_bootstrap(id,token_hash) VALUES (1,'4da35ca579136d180f48306b4453a661c95a5728c60f7e88e9ce70707ee64db0') ON CONFLICT(id) DO NOTHING;
