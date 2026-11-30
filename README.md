@@ -59,3 +59,7 @@ Run the bundled static package checks with `npm test`. They verify required sche
 - Uploads are persisted as originals; designer previews use a smaller processed copy. Keep the Render disk mounted and backed up.
 - Use a separate staging database for the end-to-end order tests requested in the brief. No production secrets or customer data belong in test runs.
 
+
+
+## First administrator setup
+Open `/admin-setup.html` and use the private one-time setup key supplied to the store owner. Choose an admin password of at least 12 characters. The setup key is stored only as a SHA-256 hash, is consumed once, and admin enrollment is disabled after the first setup. No admin password or admin-specific Render environment variable is used.

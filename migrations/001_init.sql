@@ -41,3 +41,7 @@ CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value JSONB NOT NULL)
 INSERT INTO products(name) SELECT 'Custom MTB Top Cap' WHERE NOT EXISTS(SELECT 1 FROM products);
 INSERT INTO inventory(colour,stock) VALUES ('Red',5),('Blue',5),('Yellow',5),('Pink',5),('Purple',5),('Green',5),('Black',5) ON CONFLICT(colour) DO NOTHING;
 INSERT INTO discounts(code,percent,active) VALUES ('lucky50',50,true) ON CONFLICT(code) DO NOTHING;
+CREATE TABLE IF NOT EXISTS admin_bootstrap (
+ id SMALLINT PRIMARY KEY CHECK(id=1), token_hash TEXT NOT NULL, consumed_at TIMESTAMPTZ
+);
+INSERT INTO admin_bootstrap(id,token_hash) VALUES (1,'undefined') ON CONFLICT(id) DO NOTHING;

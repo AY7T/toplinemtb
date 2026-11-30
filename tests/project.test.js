@@ -8,7 +8,7 @@ const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
 test('migrations define persistent business records and initial pricing', () => {
   const sql = read('migrations/001_init.sql');
-  for (const table of ['users','sessions','products','inventory','discounts','designs','carts','orders','notifications','activity','settings'])
+  for (const table of ['users','sessions','products','inventory','discounts','designs','carts','orders','notifications','activity','settings','admin_bootstrap'])
     assert.match(sql, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`));
   assert.match(sql, /DEFAULT 45/);
   assert.match(sql, /\('lucky50',50,true\)/);
@@ -17,7 +17,7 @@ test('migrations define persistent business records and initial pricing', () => 
 
 test('server enforces customer/admin paths and server-side order pricing', () => {
   const server = read('server.js');
-  for (const route of ['/api/auth/register','/api/auth/login','/api/designs','/api/orders','/api/admin/overview','/api/admin/product','/api/admin/inventory/:colour','/api/admin/orders/:id'])
+  for (const route of ['/api/auth/register','/api/auth/login','/api/admin/setup','/api/designs','/api/orders','/api/admin/overview','/api/admin/product','/api/admin/inventory/:colour','/api/admin/orders/:id'])
     assert.ok(server.includes(route), `missing route ${route}`);
   assert.match(server, /bcrypt\.hash/);
   assert.match(server, /FOR UPDATE/);

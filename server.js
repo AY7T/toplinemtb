@@ -28,7 +28,7 @@ function readSession(req){const value=(req.headers.cookie||'').split(';').map(x=
 
 app.disable('x-powered-by');
 app.set('trust proxy', process.env.NODE_ENV === 'production' ? 1 : false);
-app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc:["'self'"], styleSrc:["'self'","'unsafe-inline'"], scriptSrc:["'self'"], imgSrc:["'self'","data:","blob:"], connectSrc:["'self'"], objectSrc:["'none'"], upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null } }, crossOriginEmbedderPolicy:false }));
+app.use(helmet({ contentSecurityPolicy: { directives: { defaultSrc:["'self'"], styleSrc:["'self'","'unsafe-inline'",'https://fonts.googleapis.com'], fontSrc:["'self'",'https://fonts.gstatic.com'], scriptSrc:["'self'"], imgSrc:["'self'","data:","blob:"], connectSrc:["'self'"], objectSrc:["'none'"], upgradeInsecureRequests: process.env.NODE_ENV === 'production' ? [] : null } }, crossOriginEmbedderPolicy:false }));
 app.use(express.json({ limit:'1mb' }));
 app.use((req,res,next) => {
   if (['POST','PUT','PATCH','DELETE'].includes(req.method) && req.headers.origin) {
@@ -129,6 +129,34 @@ app.get('/api/orders',requireAuth,asyncRoute(async(req,res)=>{const q=req.user.r
 app.get('/api/orders/:id',requireAuth,asyncRoute(async(req,res)=>{const q=req.user.role==='admin'?await pool.query('SELECT o.*,u.name AS customer_name,u.email AS customer_email,u.phone AS customer_phone,u.address AS customer_address FROM orders o JOIN users u ON u.id=o.user_id WHERE o.id=$1',[req.params.id]):await pool.query('SELECT id,user_id,status,subtotal,discount_code,discount_amount,total,contact,lines,created_at,updated_at FROM orders WHERE id=$1',[req.params.id]);if(!q.rowCount|| (req.user.role!=='admin'&&Number(q.rows[0].user_id)!==Number(req.user.id)))return res.status(404).json({error:'Order not found.'});res.json({order:q.rows[0]});}));
 app.get('/api/notifications',requireAuth,asyncRoute(async(req,res)=>{const q=await pool.query('SELECT id,title,body,read_at,created_at FROM notifications WHERE user_id=$1 ORDER BY created_at DESC LIMIT 100',[req.user.id]);res.json({notifications:q.rows});}));
 
+const ADMIN_EMAIL='abdullayehya12@gmail.com';
+app.post('/api/admin/setup',loginLimiter,asyncRoute(async(req,res)=>{
+ const email=cleanEmail(req.body.email),rawKey=String(req.body.setupKey||''),password=String(req.body.password||''),confirm=String(req.body.confirmPassword||'');
+ if(email!==ADMIN_EMAIL||!validEmail(email))return res.status(400).json({error:'Use the owner email shown on this page.'});
+ if(!/^[a-f0-9]{64}$/i.test(rawKey))return res.status(400).json({error:'The one-time setup key is invalid.'});
+ if(password.length<12||password.length>200)return res.status(400).json({error:'Choose a password with at least 12 characters.'});
+ if(password!==confirm)return res.status(400).json({error:'The passwords do not match.'});
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  if((await client.query("SELECT 1 FROM users WHERE role='admin' LIMIT 1")).rowCount)throw Object.assign(new Error('Admin setup has already been completed.'),{status:409});
+  const boot=await client.query('SELECT token_hash,consumed_at FROM admin_bootstrap WHERE id=1 FOR UPDATE');
+  if(!boot.rowCount||boot.rows[0].consumed_at)throw Object.assign(new Error('This one-time setup has already been used.'),{status:409});
+  const supplied=Buffer.from(hash(rawKey),'hex'),expected=Buffer.from(boot.rows[0].token_hash,'hex');
+  if(supplied.length!==expected.length||!crypto.timingSafeEqual(supplied,expected))throw Object.assign(new Error('The one-time setup key is invalid.'),{status:403});
+  const passwordHash=await bcrypt.hash(password,12),existing=await client.query('SELECT id FROM users WHERE lower(email)=lower($1) FOR UPDATE',[ADMIN_EMAIL]);
+  let user;
+  if(existing.rowCount)user=await client.query("UPDATE users SET role='admin',password_hash=$1 WHERE id=$2 RETURNING id,name,email,role,phone,address",[passwordHash,existing.rows[0].id]);
+  else user=await client.query("INSERT INTO users(name,email,password_hash,role) VALUES('TOPLINE Administrator',$1,$2,'admin') RETURNING id,name,email,role,phone,address",[ADMIN_EMAIL,passwordHash]);
+  await client.query('UPDATE admin_bootstrap SET consumed_at=now() WHERE id=1');
+  await client.query('INSERT INTO activity(actor_id,action,detail) VALUES($1,$2,$3)',[user.rows[0].id,'admin.first_setup',{email:ADMIN_EMAIL}]);
+  const raw=token(),expires=new Date(Date.now()+1000*60*60*24*14);
+  await client.query('INSERT INTO sessions(token_hash,user_id,expires_at) VALUES($1,$2,$3)',[hash(raw),user.rows[0].id,expires]);
+  await client.query('COMMIT');
+  res.cookie('tl_session',signToken(raw),{httpOnly:true,secure:process.env.COOKIE_SECURE==='true'||process.env.NODE_ENV==='production',sameSite:'strict',path:'/',expires});
+  return res.status(201).json({ok:true,user:publicUser(user.rows[0])});
+ }catch(e){await client.query('ROLLBACK');if(e.code==='23505')return res.status(409).json({error:'An account with that email already exists.'});if(e.status)return res.status(e.status).json({error:e.message});throw e;}finally{client.release();}
+}));
 app.get('/api/admin/overview',...authAdmin,asyncRoute(async(req,res)=>{
  const [stats,orders,inventory,customers,chart]=await Promise.all([
   pool.query("SELECT COUNT(*)::int AS orders,COUNT(*) FILTER(WHERE status='new')::int AS new_orders,COALESCE(SUM(total),0)::numeric(10,2) AS revenue,(SELECT COUNT(*)::int FROM users WHERE role='customer') AS customers FROM orders"),
@@ -157,7 +185,7 @@ app.use((err,req,res,next)=>{console.error(`${new Date().toISOString()} ${req.me
 (async()=>{
  await initializeDatabase(pool);
  await pool.query('DELETE FROM sessions WHERE expires_at<now()');
- if(process.env.ADMIN_EMAIL&&process.env.ADMIN_PASSWORD){const email=cleanEmail(process.env.ADMIN_EMAIL),password=process.env.ADMIN_PASSWORD;if(!validEmail(email)||password.length<12)throw new Error('ADMIN_EMAIL must be valid and ADMIN_PASSWORD must contain at least 12 characters.');await pool.query("INSERT INTO users(name,email,password_hash,role) VALUES('TOPLINE Administrator',$1,$2,'admin') ON CONFLICT(email) DO UPDATE SET role='admin'",[email,await bcrypt.hash(password,12)]);}
+
  app.listen(port,()=>console.log(`TOPLINE server listening on ${port}`));
 })().catch(async error=>{console.error('TOPLINE startup failed during database initialization or admin setup:',error);await pool.end().catch(closeError=>console.error('Database pool shutdown failed:',closeError));process.exitCode=1;});
 

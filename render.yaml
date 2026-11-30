@@ -23,10 +23,6 @@ services:
         generateValue: true
       - key: COOKIE_SECURE
         value: "true"
-      - key: ADMIN_EMAIL
-        sync: false
-      - key: ADMIN_PASSWORD
-        sync: false
 databases:
   - name: topline-db
     plan: basic-256mb
