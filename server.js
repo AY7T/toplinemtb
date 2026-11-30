@@ -8,6 +8,7 @@ const multer = require('multer');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { initializeDatabase } = require('./database');
 
 const app = express();
 const port = Number(process.env.PORT || 3000);
@@ -154,13 +155,9 @@ app.get('*',(req,res)=>res.sendFile(path.join(__dirname,'public/index.html')));
 app.use((err,req,res,next)=>{console.error(`${new Date().toISOString()} ${req.method} ${req.path}`,err.stack||err);if(err instanceof multer.MulterError)return res.status(400).json({error:err.code==='LIMIT_FILE_SIZE'?'Images must be 6 MB or smaller.':'Upload could not be processed.'});if(err.message?.startsWith('Upload a '))return res.status(400).json({error:err.message});res.status(err.status||500).json({error:err.status?err.message:'Something went wrong. Please try again.'});});
 
 (async()=>{
- await pool.query(`CREATE TABLE IF NOT EXISTS sessions (
-  token_hash TEXT PRIMARY KEY,
-  user_id BIGINT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  expires_at TIMESTAMPTZ NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
- )`);
+ await initializeDatabase(pool);
  await pool.query('DELETE FROM sessions WHERE expires_at<now()');
  if(process.env.ADMIN_EMAIL&&process.env.ADMIN_PASSWORD){const email=cleanEmail(process.env.ADMIN_EMAIL),password=process.env.ADMIN_PASSWORD;if(!validEmail(email)||password.length<12)throw new Error('ADMIN_EMAIL must be valid and ADMIN_PASSWORD must contain at least 12 characters.');await pool.query("INSERT INTO users(name,email,password_hash,role) VALUES('TOPLINE Administrator',$1,$2,'admin') ON CONFLICT(email) DO UPDATE SET role='admin'",[email,await bcrypt.hash(password,12)]);}
  app.listen(port,()=>console.log(`TOPLINE server listening on ${port}`));
-})().catch(error=>{console.error('Startup failed:',error);process.exit(1);});
+})().catch(async error=>{console.error('TOPLINE startup failed during database initialization or admin setup:',error);await pool.end().catch(closeError=>console.error('Database pool shutdown failed:',closeError));process.exitCode=1;});
+
