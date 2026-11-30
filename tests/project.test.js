@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const { initializeDatabase } = require('../database');
 const root = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(root, file), 'utf8');
 
@@ -30,14 +31,6 @@ test('designer exposes hole-aware preview, silhouette processing and vector expo
   assert.match(client, /Artwork overlaps the bolt hole/);
 });
 
-test('startup creates the existing session-store schema before cleanup', () => {
-  const server = read('server.js');
-  const create = server.indexOf('CREATE TABLE IF NOT EXISTS sessions');
-  const cleanup = server.indexOf("DELETE FROM sessions WHERE expires_at<now()");
-  assert.ok(create >= 0 && cleanup > create, 'sessions must be created before startup cleanup');
-  assert.match(server, /token_hash TEXT PRIMARY KEY[\\s\\S]*user_id BIGINT NOT NULL REFERENCES users\\(id\\) ON DELETE CASCADE[\\s\\S]*expires_at TIMESTAMPTZ NOT NULL/);
-});
-
 test('deployment and sample environment do not include live credentials', () => {
   const sample = read('.env.example');
   assert.match(sample, /DATABASE_URL=/);
@@ -45,3 +38,23 @@ test('deployment and sample environment do not include live credentials', () => 
   assert.match(read('render.yaml'), /UPLOAD_DIR/);
   assert.match(read('.gitignore'), /^\.env$/m);
 });
+
+test('startup initializes the full schema before any session cleanup query', () => {
+  const server = read('server.js');
+  const initialize = server.indexOf('await initializeDatabase(pool)');
+  const cleanup = server.indexOf("DELETE FROM sessions WHERE expires_at<now()");
+  assert.ok(initialize >= 0 && cleanup > initialize);
+});
+
+test('database initializer submits every required table migration inside a transaction', async () => {
+  const queries = [];
+  const client = { async query(sql) { queries.push(sql); return { rows: [] }; }, release() {} };
+  await initializeDatabase({ async connect() { return client; } });
+  assert.equal(queries[0], 'BEGIN');
+  const schema = queries[1];
+  for (const table of ['users','sessions','products','inventory','discounts','designs','carts','orders','notifications','activity','settings'])
+    assert.match(schema, new RegExp(`CREATE TABLE IF NOT EXISTS ${table}\\b`));
+  assert.equal(queries[2], 'COMMIT');
+  assert.doesNotMatch(schema, /\\b(DROP|TRUNCATE)\\b/i);
+});
+
