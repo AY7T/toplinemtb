@@ -1,0 +1,1 @@
+The original TOPLINE logo image was not present in the supplied attachments. Place the unmodified supplied logo here, then update the wordmark markup in index.html and app.js to reference it. Keep an original copy of the logo artwork.
